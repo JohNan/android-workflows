@@ -1,0 +1,145 @@
+name: Build Debug APK (Reusable)
+
+on:
+  workflow_call:
+    inputs:
+      include_tests:
+        description: 'Run unit tests before building debug APK'
+        required: false
+        type: boolean
+        default: true
+      version_name:
+        description: 'Version name override (optional, e.g. 1.0.0)'
+        required: false
+        type: string
+        default: ''
+      test_task:
+        description: 'Gradle test tasks to execute when include_tests is true'
+        required: false
+        type: string
+        default: 'testDebugUnitTest'
+      artifact_prefix:
+        description: 'Prefix for uploaded debug APK artifact name'
+        required: true
+        type: string
+      application_id:
+        description: 'Debug applicationId displayed in build summary'
+        required: true
+        type: string
+      app_display_name:
+        description: 'App drawer display name shown in build summary'
+        required: false
+        type: string
+        default: 'App (Debug)'
+      java_version:
+        description: 'JDK version'
+        required: false
+        type: string
+        default: '21'
+      cmdline_tools_version:
+        description: 'Android SDK cmdline-tools version'
+        required: false
+        type: string
+        default: '15859902'
+    secrets:
+      GH_PACKAGES_TOKEN:
+        required: false
+
+jobs:
+  build-debug:
+    name: Build Debug APK
+    runs-on: [self-hosted, android]
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+
+      - name: Calculate Version Code and Name
+        id: version
+        uses: JohNan/android-workflows/actions/resolve-version@v1
+        with:
+          mode: debug
+          version_override: ${{ inputs.version_name }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute Build Timestamp
+        id: meta
+        run: |
+          TIMESTAMP=$(date +'%Y%m%d-%H%M%S')
+          echo "timestamp=${TIMESTAMP}" >> "$GITHUB_OUTPUT"
+          echo "Calculated Timestamp: ${TIMESTAMP}"
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          java-version: ${{ inputs.java_version }}
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: ${{ inputs.cmdline_tools_version }}
+          packages: ''
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run tests
+        if: ${{ inputs.include_tests }}
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          INPUT_TEST_TASK: ${{ inputs.test_task }}
+        run: |
+          read -r -a TEST_ARGS <<< "$INPUT_TEST_TASK"
+          ./gradlew "${TEST_ARGS[@]}"
+
+      - name: Build Debug APK
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: ./gradlew assembleDebug
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.artifact_prefix }}-${{ steps.version.outputs.version_name }}-${{ steps.meta.outputs.timestamp }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+
+      - name: Build Summary
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          TIMESTAMP: ${{ steps.meta.outputs.timestamp }}
+          APPLICATION_ID: ${{ inputs.application_id }}
+          APP_DISPLAY_NAME: ${{ inputs.app_display_name }}
+        run: |
+          {
+            echo "### Debug Build Complete"
+            echo ""
+            echo "**Build Information:**"
+            echo "- Version: ${VERSION_NAME}-DEBUG"
+            echo "- Version Code: ${VERSION_CODE}"
+            echo "- Timestamp: ${TIMESTAMP}"
+            echo "- Application ID: ${APPLICATION_ID}"
+            echo ""
+            echo "**Installation:**"
+            echo "This debug build can be installed alongside the release version."
+            echo "Look for '${APP_DISPLAY_NAME}' in your app drawer."
+          } >> "$GITHUB_STEP_SUMMARY"

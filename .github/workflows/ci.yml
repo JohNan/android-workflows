@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  test:
+    name: Action Unit Tests & YAML Validation
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+
+      - name: Install PyYAML
+        run: python3 -m pip install --quiet pyyaml
+
+      - name: Run action unit tests
+        run: |
+          for dir in actions/*; do
+            python3 -m unittest discover -s "$dir" -p "test_*.py" -v
+          done
+
+      - name: Validate YAML files
+        run: |
+          python3 -c '
+          import glob, yaml
+          files = sorted(glob.glob(".github/workflows/*.yml") + glob.glob("actions/*/action.yml"))
+          assert files, "No YAML files found"
+          for f in files:
+              with open(f, "r", encoding="utf-8") as fh:
+                  yaml.safe_load(fh)
+              print(f"OK: {f}")
+          '

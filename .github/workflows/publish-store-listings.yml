@@ -1,0 +1,136 @@
+name: Publish Store Listings (Reusable)
+
+on:
+  workflow_call:
+    inputs:
+      package_name:
+        description: 'Android application package name'
+        required: true
+        type: string
+      pricing_only:
+        description: 'Skip store listing upload and synchronize Play Billing catalog pricing only'
+        required: false
+        type: boolean
+        default: false
+      sync_pricing:
+        description: 'Whether to synchronize catalog pricing after listing upload'
+        required: false
+        type: boolean
+        default: false
+      java_version:
+        description: 'JDK version'
+        required: false
+        type: string
+        default: '21'
+      cmdline_tools_version:
+        description: 'Android SDK cmdline-tools version'
+        required: false
+        type: string
+        default: '15859902'
+    secrets:
+      SERVICE_ACCOUNT_JSON:
+        required: false
+      GH_PACKAGES_TOKEN:
+        required: false
+
+jobs:
+  publish-listings:
+    name: Publish Play Store Listings
+    runs-on: [self-hosted, android]
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK
+        if: ${{ !inputs.pricing_only }}
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: ${{ inputs.java_version }}
+
+      - name: Set up Android SDK
+        if: ${{ !inputs.pricing_only }}
+        uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: ${{ inputs.cmdline_tools_version }}
+
+      - name: Setup Gradle
+        if: ${{ !inputs.pricing_only }}
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
+
+      - name: Grant execute permission for gradlew
+        if: ${{ !inputs.pricing_only }}
+        run: chmod +x gradlew
+
+      - name: Publish Store Listings to Google Play
+        if: ${{ !inputs.pricing_only }}
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+          SERVICE_ACCOUNT_JSON: ${{ secrets.SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::SERVICE_ACCOUNT_JSON secret not found."
+            exit 1
+          fi
+
+          BACKUP_DIR=$(mktemp -d)
+          restore_graphics() {
+            rm -f play-service-account.json
+            if [ -d "$BACKUP_DIR" ]; then
+              for backup_dir in "$BACKUP_DIR"/*; do
+                if [ -d "$backup_dir/graphics" ]; then
+                  loc=$(basename "$backup_dir")
+                  mkdir -p "app/src/main/play/listings/$loc"
+                  mv "$backup_dir/graphics" "app/src/main/play/listings/$loc/" 2>/dev/null || true
+                fi
+              done
+              rm -rf "$BACKUP_DIR"
+            fi
+          }
+          trap restore_graphics EXIT
+
+          (umask 077 && printf '%s' "$SERVICE_ACCOUNT_JSON" > play-service-account.json)
+
+          MOVED_GRAPHICS=false
+          for locale_dir in app/src/main/play/listings/*; do
+            if [ -d "$locale_dir/graphics" ]; then
+              loc=$(basename "$locale_dir")
+              mkdir -p "$BACKUP_DIR/$loc"
+              mv "$locale_dir/graphics" "$BACKUP_DIR/$loc/"
+              MOVED_GRAPHICS=true
+            fi
+          done
+
+          PLAY_SERVICE_ACCOUNT_JSON="$(pwd)/play-service-account.json" ./gradlew :app:publishReleaseListing --no-daemon --max-workers=1
+
+          if [ "$MOVED_GRAPHICS" = "true" ]; then
+            for backup_dir in "$BACKUP_DIR"/*; do
+              if [ -d "$backup_dir/graphics" ]; then
+                loc=$(basename "$backup_dir")
+                mkdir -p "app/src/main/play/listings/$loc"
+                mv "$backup_dir/graphics" "app/src/main/play/listings/$loc/"
+              fi
+            done
+
+            PLAY_SERVICE_ACCOUNT_JSON="$(pwd)/play-service-account.json" ./gradlew :app:publishReleaseListing --no-daemon --max-workers=1
+          fi
+
+      - name: Set up Python
+        if: ${{ inputs.sync_pricing || inputs.pricing_only }}
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+
+      - name: Synchronize Catalog Pricing (One-Time & Subscriptions)
+        if: ${{ inputs.sync_pricing || inputs.pricing_only }}
+        uses: JohNan/android-workflows/actions/sync-play-pricing@v1
+        with:
+          package_name: ${{ inputs.package_name }}
+          service_account_json: ${{ secrets.SERVICE_ACCOUNT_JSON }}
+          mode: apply

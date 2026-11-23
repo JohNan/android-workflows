@@ -1,0 +1,79 @@
+name: 'Sync Google Play Pricing'
+description: 'Synchronize Google Play one-time and subscription pricing from pricing.json.'
+
+inputs:
+  package_name:
+    description: 'Android application package name'
+    required: true
+  service_account_json:
+    description: 'Google Play Developer API service account JSON string'
+    required: true
+  mode:
+    description: 'Sync mode: dry-run | verify | apply | bootstrap'
+    required: false
+    default: 'dry-run'
+  product_id:
+    description: 'Optional specific productId to filter'
+    required: false
+    default: ''
+  config_path:
+    description: 'Path to pricing.json'
+    required: false
+    default: 'app/src/main/play/pricing.json'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Execute Google Play pricing sync
+      shell: bash
+      env:
+        SERVICE_ACCOUNT_JSON: ${{ inputs.service_account_json }}
+        INPUT_PACKAGE_NAME: ${{ inputs.package_name }}
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_PRODUCT_ID: ${{ inputs.product_id }}
+        INPUT_CONFIG_PATH: ${{ inputs.config_path }}
+      run: |
+        if [ -z "$SERVICE_ACCOUNT_JSON" ]; then
+          echo "::error::SERVICE_ACCOUNT_JSON secret not found."
+          if [ -n "$GITHUB_STEP_SUMMARY" ]; then
+            echo "### Google Play Pricing Sync Failed" >> "$GITHUB_STEP_SUMMARY"
+            echo "Secret \`SERVICE_ACCOUNT_JSON\` was not found in repository secrets." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit 1
+        fi
+
+        SA_KEY_FILE=$(mktemp)
+        chmod 600 "$SA_KEY_FILE"
+        trap 'rm -f "$SA_KEY_FILE"' EXIT
+        printf '%s' "$SERVICE_ACCOUNT_JSON" > "$SA_KEY_FILE"
+
+        CMD_ARGS=(--service-account "$SA_KEY_FILE" --config "$INPUT_CONFIG_PATH" --package-name "$INPUT_PACKAGE_NAME")
+
+        case "$INPUT_MODE" in
+          apply)
+            CMD_ARGS+=(--apply)
+            ;;
+          verify)
+            CMD_ARGS+=(--verify)
+            ;;
+          bootstrap)
+            CMD_ARGS+=(--bootstrap)
+            ;;
+          dry-run)
+            CMD_ARGS+=(--dry-run)
+            ;;
+          *)
+            echo "::error::Unsupported pricing sync mode '$INPUT_MODE'"
+            exit 1
+            ;;
+        esac
+
+        if [ -n "$INPUT_PRODUCT_ID" ]; then
+          CMD_ARGS+=(--product "$INPUT_PRODUCT_ID")
+        fi
+
+        if [ -n "$GITHUB_STEP_SUMMARY" ]; then
+          CMD_ARGS+=(--summary-file "$GITHUB_STEP_SUMMARY")
+        fi
+
+        python3 "${{ github.action_path }}/sync_play_pricing.py" "${CMD_ARGS[@]}"

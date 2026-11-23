@@ -1,0 +1,51 @@
+name: Sync Play Store Pricing (Reusable)
+
+on:
+  workflow_call:
+    inputs:
+      package_name:
+        description: 'Android application package name'
+        required: true
+        type: string
+      mode:
+        description: 'Sync Mode (dry-run, verify, apply, bootstrap)'
+        required: false
+        type: string
+        default: 'apply'
+      product_id:
+        description: 'Specific Product ID to target (optional)'
+        required: false
+        type: string
+        default: ''
+      config_path:
+        description: 'Path to pricing.json'
+        required: false
+        type: string
+        default: 'app/src/main/play/pricing.json'
+    secrets:
+      SERVICE_ACCOUNT_JSON:
+        required: false
+
+jobs:
+  sync-pricing:
+    name: Sync Pricing Catalog (${{ inputs.mode }})
+    runs-on: [self-hosted, android]
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+
+      - name: Execute Google Play Pricing Sync
+        uses: JohNan/android-workflows/actions/sync-play-pricing@v1
+        with:
+          package_name: ${{ inputs.package_name }}
+          service_account_json: ${{ secrets.SERVICE_ACCOUNT_JSON }}
+          mode: ${{ inputs.mode }}
+          product_id: ${{ inputs.product_id }}
+          config_path: ${{ inputs.config_path }}

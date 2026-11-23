@@ -1,0 +1,62 @@
+name: 'Generate Release Notes'
+description: 'Generate localized Google Play whatsnew files and GitHub release notes via Gemini.'
+
+inputs:
+  convert_from_markdown:
+    description: 'Path to Markdown release body file (when set, converts instead of reading git log)'
+    required: false
+    default: ''
+  previous_tag:
+    description: 'Previous git tag for git-log mode'
+    required: false
+    default: ''
+  current_tag:
+    description: 'Current git ref/tag for git-log mode'
+    required: false
+    default: 'HEAD'
+  output_dir:
+    description: 'Output directory for whatsnew-<locale> files'
+    required: false
+    default: 'distribution/whatsnew'
+  github_output:
+    description: 'Optional output path for GitHub release notes Markdown'
+    required: false
+    default: ''
+  locales:
+    description: "Comma-separated locale list or 'auto'"
+    required: false
+    default: 'auto'
+  gemini_api_key:
+    description: 'Gemini API key'
+    required: false
+    default: ''
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Install google-genai
+      if: ${{ inputs.gemini_api_key != '' }}
+      shell: bash
+      run: python3 -m pip install --quiet google-genai
+
+    - name: Generate release notes
+      shell: bash
+      env:
+        GEMINI_API_KEY: ${{ inputs.gemini_api_key }}
+        INPUT_CONVERT: ${{ inputs.convert_from_markdown }}
+        INPUT_PREV_TAG: ${{ inputs.previous_tag }}
+        INPUT_CURR_TAG: ${{ inputs.current_tag }}
+        INPUT_OUTPUT_DIR: ${{ inputs.output_dir }}
+        INPUT_GH_OUTPUT: ${{ inputs.github_output }}
+        INPUT_LOCALES: ${{ inputs.locales }}
+      run: |
+        CMD=(python3 "${{ github.action_path }}/generate_release_notes.py" --locales "$INPUT_LOCALES")
+        if [ -n "$INPUT_CONVERT" ]; then
+          CMD+=(--convert-from-markdown "$INPUT_CONVERT" "$INPUT_OUTPUT_DIR")
+        else
+          if [ -n "$INPUT_GH_OUTPUT" ]; then
+            CMD+=(--github-output "$INPUT_GH_OUTPUT")
+          fi
+          CMD+=("$INPUT_PREV_TAG" "$INPUT_CURR_TAG" "$INPUT_OUTPUT_DIR")
+        fi
+        "${CMD[@]}"

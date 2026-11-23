@@ -1,0 +1,79 @@
+name: 'Resolve Android Version'
+description: 'Deterministic SemVer 2.0.0 version resolution for release, prerelease, draft, and debug builds.'
+
+inputs:
+  mode:
+    description: 'Resolution mode: release | draft | prerelease | debug'
+    required: true
+  release_tag:
+    description: 'Authoritative release tag for mode=release (e.g. github.event.release.tag_name)'
+    required: false
+    default: ''
+  track:
+    description: 'Pre-release track (internal, alpha, beta) for mode=prerelease'
+    required: false
+    default: ''
+  version_override:
+    description: 'Optional manual version override (e.g. 1.2.0)'
+    required: false
+    default: ''
+  github_token:
+    description: 'GitHub token for querying Releases API'
+    required: false
+    default: ''
+
+outputs:
+  version_code:
+    description: 'Resolved numeric versionCode'
+    value: ${{ steps.resolve.outputs.version_code }}
+  version_name:
+    description: 'Resolved versionName'
+    value: ${{ steps.resolve.outputs.version_name }}
+  base_version:
+    description: 'Resolved base X.Y.Z version (mode=prerelease)'
+    value: ${{ steps.resolve.outputs.base_version }}
+  full_version_name:
+    description: 'Resolved full pre-release version name (mode=prerelease)'
+    value: ${{ steps.resolve.outputs.full_version_name }}
+  tag_name:
+    description: 'Resolved git/release tag name'
+    value: ${{ steps.resolve.outputs.tag_name }}
+  release_name:
+    description: 'Resolved release title (mode=draft)'
+    value: ${{ steps.resolve.outputs.release_name }}
+  previous_tag:
+    description: 'Previous baseline tag for release notes'
+    value: ${{ steps.resolve.outputs.previous_tag }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Run version resolver
+      id: resolve
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github_token }}
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        INPUT_TRACK: ${{ inputs.track }}
+        INPUT_VERSION_OVERRIDE: ${{ inputs.version_override }}
+      run: |
+        CMD=(python3 "${{ github.action_path }}/resolve_version.py" "$INPUT_MODE" --github-env "$GITHUB_ENV" --github-output "$GITHUB_OUTPUT")
+        case "$INPUT_MODE" in
+          release)
+            CMD+=(--release-tag "$INPUT_RELEASE_TAG")
+            ;;
+          prerelease)
+            CMD+=(--track "$INPUT_TRACK" --version-override "$INPUT_VERSION_OVERRIDE")
+            ;;
+          debug)
+            CMD+=(--version-override "$INPUT_VERSION_OVERRIDE")
+            ;;
+          draft)
+            ;;
+          *)
+            echo "::error::Unsupported resolve-version mode '$INPUT_MODE'"
+            exit 1
+            ;;
+        esac
+        "${CMD[@]}"

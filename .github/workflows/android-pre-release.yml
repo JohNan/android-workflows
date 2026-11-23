@@ -1,0 +1,235 @@
+name: Android Pre-Release (Reusable)
+
+on:
+  workflow_call:
+    inputs:
+      package_name:
+        description: 'Android application package name'
+        required: true
+        type: string
+      track:
+        description: 'Release Track (internal, alpha, beta)'
+        required: true
+        type: string
+      update_priority:
+        description: 'In-App Update Priority (0-3: Flexible, 4-5: Immediate)'
+        required: false
+        type: string
+        default: '2'
+      version_name:
+        description: 'Base version override (optional, e.g. 1.2.0)'
+        required: false
+        type: string
+        default: ''
+      bundle_task:
+        description: 'Gradle task to build the release AAB'
+        required: false
+        type: string
+        default: 'bundleRelease'
+      gradle_args:
+        description: 'Additional Gradle CLI arguments'
+        required: false
+        type: string
+        default: ''
+      locales:
+        description: "Comma-separated Play Store locales or 'auto'"
+        required: false
+        type: string
+        default: 'auto'
+      java_version:
+        description: 'JDK version'
+        required: false
+        type: string
+        default: '21'
+      cmdline_tools_version:
+        description: 'Android SDK cmdline-tools version'
+        required: false
+        type: string
+        default: '15859902'
+    secrets:
+      KEYSTORE_BASE64:
+        required: false
+      KEYSTORE_PASSWORD:
+        required: false
+      KEY_ALIAS:
+        required: false
+      KEY_PASSWORD:
+        required: false
+      SERVICE_ACCOUNT_JSON:
+        required: false
+      GEMINI_API_KEY:
+        required: false
+      GH_PACKAGES_TOKEN:
+        required: false
+    outputs:
+      full_version_name:
+        description: 'Resolved full pre-release version name'
+        value: ${{ jobs.deploy-pre-release.outputs.full_version_name }}
+      version_name:
+        description: 'Resolved version name'
+        value: ${{ jobs.deploy-pre-release.outputs.version_name }}
+      version_code:
+        description: 'Resolved version code'
+        value: ${{ jobs.deploy-pre-release.outputs.version_code }}
+      tag_name:
+        description: 'Created pre-release git tag'
+        value: ${{ jobs.deploy-pre-release.outputs.tag_name }}
+
+jobs:
+  deploy-pre-release:
+    runs-on: [self-hosted, android]
+    permissions:
+      contents: write
+    outputs:
+      full_version_name: ${{ steps.version.outputs.full_version_name }}
+      version_name: ${{ steps.version.outputs.version_name }}
+      version_code: ${{ steps.version.outputs.version_code }}
+      tag_name: ${{ steps.version.outputs.tag_name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+
+      - name: Calculate Version Code and Name
+        id: version
+        uses: JohNan/android-workflows/actions/resolve-version@v1
+        with:
+          mode: prerelease
+          track: ${{ inputs.track }}
+          version_override: ${{ inputs.version_name }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check for reusable AAB
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_VERSION: ${{ steps.version.outputs.base_version }}
+        run: |
+          TAGS=$(git tag --points-at HEAD)
+          echo "Tags at HEAD: $TAGS"
+
+          mkdir -p app/build/outputs/bundle/release
+          BASE_ESCAPED=${BASE_VERSION//./\\.}
+
+          for TAG in $TAGS; do
+            if [[ "$TAG" =~ ^v?${BASE_ESCAPED}-[a-zA-Z0-9]+\.[0-9]+$ ]]; then
+              echo "Found candidate tag matching base $BASE_VERSION: $TAG"
+              if gh release download "$TAG" --pattern "*-release.aab" --dir app/build/outputs/bundle/release; then
+                echo "Successfully downloaded AAB from $TAG"
+                echo "skip_build=true" >> "$GITHUB_ENV"
+                break
+              else
+                echo "Failed to download AAB from $TAG, trying next..."
+              fi
+            fi
+          done
+
+      - name: Set up JDK
+        if: env.skip_build != 'true'
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: ${{ inputs.java_version }}
+
+      - name: Setup Android SDK
+        if: env.skip_build != 'true'
+        uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: ${{ inputs.cmdline_tools_version }}
+          packages: ''
+
+      - name: Setup Gradle
+        if: env.skip_build != 'true'
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: false
+
+      - name: Grant execute permission for gradlew
+        if: env.skip_build != 'true'
+        run: chmod +x gradlew
+
+      - name: Decode Keystore
+        if: env.skip_build != 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            (umask 077 && printf '%s' "$KEYSTORE_BASE64" | base64 -d > keystore.jks)
+            echo "KEYSTORE_PATH=$(pwd)/keystore.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::KEYSTORE_BASE64 secret not found. AAB signing might fail or fallback to debug key."
+          fi
+
+      - name: Build Pre-Release Bundle (AAB)
+        if: env.skip_build != 'true'
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          INPUT_BUNDLE_TASK: ${{ inputs.bundle_task }}
+          INPUT_GRADLE_ARGS: ${{ inputs.gradle_args }}
+        run: |
+          read -r -a TASK_ARGS <<< "$INPUT_BUNDLE_TASK"
+          EXTRA_ARGS=()
+          if [ -n "$INPUT_GRADLE_ARGS" ]; then
+            read -r -a EXTRA_ARGS <<< "$INPUT_GRADLE_ARGS"
+          fi
+          ./gradlew "${TASK_ARGS[@]}" --no-daemon "${EXTRA_ARGS[@]}"
+
+      - name: Generate Release Notes
+        uses: JohNan/android-workflows/actions/generate-release-notes@v1
+        with:
+          previous_tag: ${{ steps.version.outputs.previous_tag }}
+          current_tag: HEAD
+          output_dir: distribution/whatsnew
+          github_output: github_release_notes.md
+          locales: ${{ inputs.locales }}
+          gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+
+      - name: Find AAB file
+        run: |
+          AAB_PATH=$(find app/build/outputs/bundle/release -name "*-release.aab" -type f | head -n 1)
+          if [ -z "$AAB_PATH" ]; then
+            echo "::error::No release AAB file found"
+            exit 1
+          fi
+          echo "aab_path=$AAB_PATH" >> "$GITHUB_ENV"
+
+      - name: Create Pre-Release GitHub Release
+        uses: softprops/action-gh-release@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.version.outputs.tag_name }}
+          name: ${{ steps.version.outputs.tag_name }}
+          prerelease: true
+          draft: false
+          body_path: github_release_notes.md
+          files: ${{ env.aab_path }}
+          make_latest: false
+
+      - name: Upload to Google Play
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ inputs.package_name }}
+          releaseFiles: ${{ env.aab_path }}
+          track: ${{ inputs.track }}
+          releaseName: ${{ steps.version.outputs.full_version_name }}
+          status: completed
+          whatsNewDirectory: distribution/whatsnew
+          inAppUpdatePriority: ${{ inputs.update_priority || 2 }}
+
+      - name: Cleanup Keystore
+        if: always()
+        run: rm -f keystore.jks

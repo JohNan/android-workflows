@@ -1,0 +1,62 @@
+name: Release Drafter (Reusable)
+
+on:
+  workflow_call:
+    inputs:
+      locales:
+        description: "Comma-separated Play Store locales or 'auto'"
+        required: false
+        type: string
+        default: 'auto'
+    secrets:
+      GEMINI_API_KEY:
+        required: false
+
+jobs:
+  update_draft_release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+
+      - name: Calculate Version Code and Name
+        id: version
+        uses: JohNan/android-workflows/actions/resolve-version@v1
+        with:
+          mode: draft
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate Release Notes
+        uses: JohNan/android-workflows/actions/generate-release-notes@v1
+        with:
+          previous_tag: ${{ steps.version.outputs.previous_tag }}
+          current_tag: HEAD
+          output_dir: distribution/whatsnew
+          github_output: github_release_notes.md
+          locales: ${{ inputs.locales }}
+          gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+
+      - name: Show Generated GitHub Release Notes
+        run: cat github_release_notes.md
+
+      - name: Update Draft Release
+        uses: softprops/action-gh-release@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.version.outputs.tag_name }}
+          name: ${{ steps.version.outputs.release_name }}
+          prerelease: false
+          draft: true
+          previous_tag: ${{ steps.version.outputs.previous_tag }}
+          body_path: github_release_notes.md
+          make_latest: true
