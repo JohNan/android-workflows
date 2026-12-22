@@ -11,6 +11,11 @@ on:
         description: 'Release Track (internal, alpha, beta)'
         required: true
         type: string
+      status:
+        description: 'Google Play release status (completed or draft; use draft for draft apps)'
+        required: false
+        type: string
+        default: 'completed'
       update_priority:
         description: 'In-App Update Priority (0-3: Flexible, 4-5: Immediate)'
         required: false
@@ -86,6 +91,16 @@ jobs:
       version_code: ${{ steps.version.outputs.version_code }}
       tag_name: ${{ steps.version.outputs.tag_name }}
     steps:
+      - name: Validate Play release status
+        env:
+          INPUT_STATUS: ${{ inputs.status }}
+        run: |
+          STATUS="${INPUT_STATUS:-completed}"
+          if [[ "$STATUS" != "completed" && "$STATUS" != "draft" ]]; then
+            echo "::error::Invalid status '$STATUS'. Must be 'completed' or 'draft'."
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
@@ -226,7 +241,7 @@ jobs:
           releaseFiles: ${{ env.aab_path }}
           track: ${{ inputs.track }}
           releaseName: ${{ steps.version.outputs.full_version_name }}
-          status: completed
+          status: ${{ inputs.status || 'completed' }}
           whatsNewDirectory: distribution/whatsnew
           inAppUpdatePriority: ${{ inputs.update_priority || 2 }}
 
