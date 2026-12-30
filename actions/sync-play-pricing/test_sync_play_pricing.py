@@ -86,7 +86,7 @@ class TestSyncPlayPricing(unittest.TestCase):
         }
         mock_get_resp = MagicMock()
         mock_get_resp.read.return_value = json.dumps({
-            "packageName": "com.johnan.sshclient",
+            "packageName": "com.example.app",
             "productId": "pro_version_unlock",
             "purchaseOptions": [{"purchaseOptionId": "pro-version-unlock", "regionalPricingAndAvailabilityConfigs": []}],
         }).encode("utf-8")
@@ -113,7 +113,7 @@ class TestSyncPlayPricing(unittest.TestCase):
         mock_get_ctx = MagicMock()
         mock_get_resp = MagicMock()
         mock_get_resp.read.return_value = json.dumps({
-            "packageName": "com.johnan.sshclient",
+            "packageName": "com.example.app",
             "productId": "pro_version_unlock",
             "purchaseOptions": [{"purchaseOptionId": "pro-version-unlock", "regionalPricingAndAvailabilityConfigs": []}],
         }).encode("utf-8")
@@ -193,7 +193,7 @@ class TestSyncPlayPricing(unittest.TestCase):
             "convertedRegionPrices": {"SE": {"price": {"currencyCode": "SEK", "units": "75"}}},
         }
         http_404 = urllib.error.HTTPError(
-            url="https://test.api/applications/com.johnan.lexpad/oneTimeProducts/pro_version_unlock",
+            url="https://test.api/applications/com.example.app/oneTimeProducts/pro_version_unlock",
             code=404,
             msg="Not Found",
             hdrs={},
@@ -213,7 +213,7 @@ class TestSyncPlayPricing(unittest.TestCase):
 
         details = {}
         success = sync_play_pricing.sync_one_time_product(
-            "https://test.api/applications/com.johnan.lexpad",
+            "https://test.api/applications/com.example.app",
             "mock-token",
             self.valid_config["oneTimeProducts"][0],
             apply=True,
@@ -238,7 +238,7 @@ class TestSyncPlayPricing(unittest.TestCase):
             "convertedRegionPrices": {"SE": {"price": {"currencyCode": "SEK", "units": "10"}}},
         }
         http_404 = urllib.error.HTTPError(
-            url="https://test.api/applications/com.johnan.lexpad/subscriptions/pro_subscription_monthly",
+            url="https://test.api/applications/com.example.app/subscriptions/pro_subscription_monthly",
             code=404,
             msg="Not Found",
             hdrs={},
@@ -258,7 +258,7 @@ class TestSyncPlayPricing(unittest.TestCase):
 
         details = {}
         success = sync_play_pricing.sync_subscription(
-            "https://test.api/applications/com.johnan.lexpad",
+            "https://test.api/applications/com.example.app",
             "mock-token",
             self.valid_config["subscriptions"][0],
             apply=True,
@@ -406,7 +406,7 @@ class TestSyncPlayPricing(unittest.TestCase):
         mock_get_ctx = MagicMock()
         mock_get_resp = MagicMock()
         mock_get_resp.read.return_value = json.dumps({
-            "packageName": "com.johnan.sshclient",
+            "packageName": "com.example.app",
             "productId": "pro_version_unlock",
             "purchaseOptions": [{"purchaseOptionId": "pro-version-unlock", "regionalPricingAndAvailabilityConfigs": []}],
         }).encode("utf-8")
@@ -449,7 +449,7 @@ class TestSyncPlayPricing(unittest.TestCase):
         mock_get_ctx = MagicMock()
         mock_get_resp = MagicMock()
         mock_get_resp.read.return_value = json.dumps({
-            "packageName": "com.johnan.sshclient",
+            "packageName": "com.example.app",
             "productId": "pro_subscription_monthly",
             "basePlans": [{"basePlanId": "monthly-renewing", "regionalConfigs": []}],
         }).encode("utf-8")
@@ -484,7 +484,7 @@ class TestSyncPlayPricing(unittest.TestCase):
     @patch.dict(os.environ, {}, clear=True)
     def test_main_missing_service_account_raises_error(self):
         """When no service account is provided via CLI or env var, main() should exit with code 2."""
-        with patch("sys.argv", ["sync_play_pricing.py", "--package-name", "com.johnan.sshclient"]):
+        with patch("sys.argv", ["sync_play_pricing.py", "--package-name", "com.example.app"]):
             with self.assertRaises(SystemExit) as cm:
                 sync_play_pricing.main()
             self.assertEqual(cm.exception.code, 2)
@@ -505,7 +505,7 @@ class TestSyncPlayPricing(unittest.TestCase):
             cfg_path = cf.name
 
         try:
-            with patch("sys.argv", ["sync_play_pricing.py", "--package-name", "com.johnan.sshclient", "--config", cfg_path, "--dry-run"]):
+            with patch("sys.argv", ["sync_play_pricing.py", "--package-name", "com.example.app", "--config", cfg_path, "--dry-run"]):
                 with self.assertRaises(SystemExit) as cm:
                     sync_play_pricing.main()
                 self.assertEqual(cm.exception.code, 0)
@@ -529,7 +529,7 @@ class TestSyncPlayPricing(unittest.TestCase):
             cfg_path = cf.name
 
         try:
-            with patch("sys.argv", ["sync_play_pricing.py", "--package-name", "com.johnan.sshclient", "--service-account", "/tmp/mock-sa.json", "--config", cfg_path, "--dry-run"]):
+            with patch("sys.argv", ["sync_play_pricing.py", "--package-name", "com.example.app", "--service-account", "/tmp/mock-sa.json", "--config", cfg_path, "--dry-run"]):
                 with self.assertRaises(SystemExit) as cm:
                     sync_play_pricing.main()
                 self.assertEqual(cm.exception.code, 0)
@@ -609,7 +609,7 @@ class TestSyncPlayPricing(unittest.TestCase):
         }]
         md = sync_play_pricing.generate_markdown_summary(
             mode="apply",
-            package_name="com.johnan.sshclient",
+            package_name="com.example.app",
             product_filter=None,
             overall_success=True,
             one_time_records=otp_records,
@@ -639,7 +639,7 @@ class TestSyncPlayPricing(unittest.TestCase):
         ]
         md = sync_play_pricing.generate_markdown_summary(
             mode="verify",
-            package_name="com.johnan.sshclient",
+            package_name="com.example.app",
             product_filter="pro_version_unlock",
             overall_success=False,
             verify_records=verify_records,
@@ -653,7 +653,7 @@ class TestSyncPlayPricing(unittest.TestCase):
         """Verifies markdown summary formats failure caution block when error occurs."""
         md = sync_play_pricing.generate_markdown_summary(
             mode="apply",
-            package_name="com.johnan.sshclient",
+            package_name="com.example.app",
             product_filter=None,
             overall_success=False,
             error_message="Config file missing",
@@ -733,7 +733,7 @@ class TestSyncPlayPricing(unittest.TestCase):
             cfg_path = cf.name
 
         try:
-            with patch("sys.argv", ["sync_play_pricing.py", "--package-name", "com.johnan.sshclient", "--config", cfg_path, "--summary-file", summary_path, "--dry-run"]):
+            with patch("sys.argv", ["sync_play_pricing.py", "--package-name", "com.example.app", "--config", cfg_path, "--summary-file", summary_path, "--dry-run"]):
                 with self.assertRaises(SystemExit) as cm:
                     sync_play_pricing.main()
                 self.assertEqual(cm.exception.code, 0)
