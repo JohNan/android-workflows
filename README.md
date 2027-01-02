@@ -3,7 +3,9 @@
 Shared GitHub Actions reusable workflows and composite actions for `JohNan` and `JN-Apps` Android repositories.
 
 ## Cross-Repo Access
-This repository is **public** so reusable workflows and composite actions can be called from both `JohNan/*` personal repositories and `JN-Apps/*` organization repositories. All credentials and signing keys are supplied at runtime by caller repositories via `secrets: inherit`.
+This repository is **public** so reusable workflows and composite actions can be called from both `JohNan/*` personal repositories and `JN-Apps/*` organization repositories.
+
+> **Important (Cross-Owner Secrets):** GitHub Actions silently ignores `secrets: inherit` when a caller workflow belongs to a different account/organization (e.g., `JN-Apps/*` calling `JohNan/android-workflows`). Cross-owner callers **must** pass declared secrets explicitly by name (e.g., `SERVICE_ACCOUNT_JSON: ${{ secrets.SERVICE_ACCOUNT_JSON }}`, `KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}`, `GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}`, `GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}`).
 
 ## Reusable Workflows (`@v1`)
 - `.github/workflows/android-release.yml` — Production AAB build, deterministic SemVer resolution from `github.event.release.tag_name`, Google Play upload, store listings publish, and optional Play Billing pricing sync.
